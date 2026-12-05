@@ -2,73 +2,141 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Game of Life</title>
     <style>
-        body {
-            margin: 0;
-            background: #111;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-        }
-
-        canvas {
-            border: 1px solid #333;
-        }
+        :root { color-scheme: dark; font: 14px system-ui, sans-serif; }
+        body { margin: 0; background: #111; color: #eee; }
+        main { width: min(100%, 480px); margin: 0 auto; }
+        #viewport { overflow: auto; max-height: 65vh; }
+        canvas { display: block; background: #080808; }
+        canvas.editing { cursor: crosshair; }
+        fieldset { margin: 0; padding: 10px 0; border: 0; }
+        .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+        .controls + .controls { margin-top: 8px; }
+        label { display: inline-flex; gap: 4px; align-items: center; }
+        input[type="number"] { width: 4em; }
+        p { color: #aaa; margin: 0 0 8px; }
     </style>
 </head>
 <body>
+<main>
+    <div id="viewport" tabindex="0" role="region" aria-label="Game board">
+        <canvas id="grid" width="480" height="288" aria-label="Cell grid"></canvas>
+    </div>
 
-<canvas id="grid"></canvas>
+    <fieldset id="controls" aria-label="Simulation controls" disabled>
+        <div class="controls">
+            <button id="run">Run</button>
+            <button id="step">Step</button>
+            <button id="edit" aria-pressed="false">Edit</button>
+            <button id="randomize">Randomize</button>
+            <button id="clear">Clear</button>
+        </div>
+        <div class="controls">
+            <label>Speed <input id="speed" type="number" min="1" max="20" value="5"> gen/s</label>
+            <label>Density <input id="density" type="number" min="0" max="100" value="20"> %</label>
+        </div>
+        <form id="dimensions" class="controls">
+            <label>Width <input id="width" type="number" min="3" max="120" value="40" required></label>
+            <label>Height <input id="height" type="number" min="3" max="80" value="24" required></label>
+            <button>Resize</button>
+        </form>
+    </fieldset>
+    <p id="status">Connecting…</p>
+</main>
 
 <script>
-    const canvas = document.getElementById("grid");
+    const byId = (id) => document.getElementById(id);
+    const canvas = byId("grid");
     const ctx = canvas.getContext("2d");
+    const controls = byId("controls");
+    const run = byId("run");
+    const status = byId("status");
+    const cellSize = 12;
+    let mode;
 
-    const CELL_SIZE = 10;
-    const WS_PROTOCOL = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const WS_URL = `${WS_PROTOCOL}//${window.location.host}/ws`;
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
 
-    const ws = new WebSocket(WS_URL);
+    function send(action, fields = {}) {
+        if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ action, ...fields }));
+        }
+    }
 
-    ws.onopen = () => {
-        console.log("WebSocket connected");
+    socket.onclose = () => {
+        controls.disabled = true;
+        canvas.classList.remove("editing");
+        status.textContent = "Disconnected. Reload to reconnect.";
     };
 
-    ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        drawGrid(data.grid);
+    socket.onmessage = (event) => {
+        const state = JSON.parse(event.data);
+        mode = state.mode;
+        const editing = mode === "edit";
+        controls.disabled = false;
+        run.textContent = mode === "run" ? "Pause" : "Run";
+        byId("edit").setAttribute("aria-pressed", editing);
+        canvas.classList.toggle("editing", editing);
+        const population = drawGrid(state.grid, editing);
+        status.textContent = `${{ run: "Running", pause: "Paused", edit: "Editing" }[mode]} · Generation ${state.generation} · Population ${population}`;
     };
 
-    ws.onerror = (e) => {
-        console.error("WebSocket error:", e);
+    run.onclick = () => send(mode === "run" ? "pause" : "resume");
+    byId("step").onclick = () => send("step");
+    byId("edit").onclick = () => send("edit");
+    byId("clear").onclick = () => send("clear");
+    byId("randomize").onclick = () => {
+        const density = byId("density");
+        if (density.reportValidity() && density.value !== "") {
+            send("randomize", { density: density.valueAsNumber / 100 });
+        }
+    };
+    byId("speed").onchange = (event) => {
+        const speed = event.target;
+        if (speed.reportValidity() && speed.value !== "") {
+            send("set_speed", { fps: speed.valueAsNumber });
+        }
+    };
+    byId("dimensions").onsubmit = (event) => {
+        event.preventDefault();
+        send("resize", { width: byId("width").valueAsNumber, height: byId("height").valueAsNumber });
+    };
+    canvas.onclick = (event) => {
+        if (mode !== "edit") return;
+        const bounds = canvas.getBoundingClientRect();
+        const x = Math.floor((event.clientX - bounds.left) / cellSize);
+        const y = Math.floor((event.clientY - bounds.top) / cellSize);
+        send("toggle_cell", { x, y });
     };
 
-    function drawGrid(grid) {
-        const rows = grid.length;
-        const cols = grid[0].length;
+    function drawGrid(grid, editing) {
+        const width = grid[0].length * cellSize;
+        const height = grid.length * cellSize;
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        ctx.clearRect(0, 0, width, height);
 
-        canvas.width = cols * CELL_SIZE;
-        canvas.height = rows * CELL_SIZE;
+        if (editing) {
+            ctx.fillStyle = "#242424";
+            for (let x = 0; x < width; x += cellSize) ctx.fillRect(x, 0, 1, height);
+            for (let y = 0; y < height; y += cellSize) ctx.fillRect(0, y, width, 1);
+        }
 
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        for (let y = 0; y < rows; y++) {
-            for (let x = 0; x < cols; x++) {
+        let population = 0;
+        const inset = editing ? 1 : 0;
+        ctx.fillStyle = "#f4f4f4";
+        for (let y = 0; y < grid.length; y++) {
+            for (let x = 0; x < grid[y].length; x++) {
                 if (grid[y][x]) {
-                    ctx.fillStyle = "#ffffff";
-                    ctx.fillRect(
-                        x * CELL_SIZE,
-                        y * CELL_SIZE,
-                        CELL_SIZE,
-                        CELL_SIZE
-                    );
+                    population++;
+                    ctx.fillRect(x * cellSize + inset, y * cellSize + inset, cellSize - inset, cellSize - inset);
                 }
             }
         }
+        return population;
     }
 </script>
-
 </body>
 </html>
