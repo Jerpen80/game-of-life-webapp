@@ -31,6 +31,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Determine image tag
+        id: image-tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/homelab-v* || "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "tag=latest" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
@@ -38,5 +47,5 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/jerpen80/game-of-life-webapp:latest
+            ghcr.io/jerpen80/game-of-life-webapp:${{ steps.image-tag.outputs.tag }}
             ghcr.io/jerpen80/game-of-life-webapp:${{ github.sha }}
