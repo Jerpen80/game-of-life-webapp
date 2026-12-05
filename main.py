@@ -28,6 +28,7 @@ async def ws(ws: WebSocket):
     grid[15][24:29] = [1] * 5
 
     mode, generation, fps = "edit", 0, 5
+    brush = None
     loop = asyncio.get_running_loop()
     next_step = loop.time()
 
@@ -67,10 +68,22 @@ async def ws(ws: WebSocket):
             elif action == "clear":
                 grid = make_grid(width, height)
                 mode, generation = "edit", 0
-            elif action == "toggle_cell" and mode == "edit":
+                brush = None
+            elif action in ("toggle_cell", "start_stroke") and mode == "edit":
                 x, y = command.get("x"), command.get("y")
                 if type(x) is int and type(y) is int and 0 <= x < width and 0 <= y < height:
                     grid[y][x] = 1 - grid[y][x]
+                    if action == "start_stroke":
+                        brush = grid[y][x]
+            elif action == "paint_cells" and mode == "edit" and brush is not None:
+                cells = command.get("cells")
+                if isinstance(cells, list) and len(cells) <= max(width, height):
+                    for cell in cells:
+                        if not isinstance(cell, list) or len(cell) != 2:
+                            continue
+                        x, y = cell
+                        if type(x) is int and type(y) is int and 0 <= x < width and 0 <= y < height:
+                            grid[y][x] = brush
             elif action == "set_speed":
                 speed = command.get("fps")
                 if type(speed) is int and 1 <= speed <= 20:
@@ -88,5 +101,8 @@ async def ws(ws: WebSocket):
                     width, height = w, h
                     grid = make_grid(width, height)
                     mode, generation = "edit", 0
+                    brush = None
+            if mode != "edit":
+                brush = None
     except WebSocketDisconnect:
         pass
