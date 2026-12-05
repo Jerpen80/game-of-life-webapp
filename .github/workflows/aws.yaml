@@ -1,9 +1,9 @@
-name: Game-of-life
+name: Build and push to ECR
 
 on:
   push:
-    branches:
-      - main
+    tags:
+      - 'aws-v*'
 
 env:
   AWS_REGION: eu-central-1
