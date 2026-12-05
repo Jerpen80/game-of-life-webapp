@@ -27,18 +27,6 @@ This clean separation makes it easier to reason about the system and reuse logic
 
 ---
 
-## Project structure
-
-game-of-life-web/
-├── life.py # Core Game of Life logic (shared, UI-agnostic)
-├── server.py # FastAPI + WebSocket server
-├── web/
-│ └── index.html # Browser frontend
-└── README.md
-
-
----
-
 ## Game rules
 
 Conway’s Game of Life follows three simple rules:
