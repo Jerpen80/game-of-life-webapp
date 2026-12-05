@@ -8,9 +8,6 @@ from life import make_grid, populate_grid_random, step
 app = FastAPI()
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
-grid = make_grid(120, 80)
-populate_grid_random(grid, 0.2)
-
 
 @app.get("/")
 def index():
@@ -21,7 +18,9 @@ def index():
 async def ws(ws: WebSocket):
     await ws.accept()
 
-    global grid
+    grid = make_grid(120, 80)
+    populate_grid_random(grid, 0.2)
+
     while True:
         grid = step(grid)
         await ws.send_json({"grid": grid})
