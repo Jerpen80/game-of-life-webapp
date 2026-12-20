@@ -49,3 +49,28 @@ jobs:
           tags: |
             ghcr.io/jerpen80/game-of-life-webapp:${{ steps.image-tag.outputs.tag }}
             ghcr.io/jerpen80/game-of-life-webapp:${{ github.sha }}
+
+      - name: Checkout manifest repository
+        uses: actions/checkout@v4
+        with:
+          repository: Jerpen80/kube-homelab
+          ref: main
+          token: ${{ secrets.MANIFEST_REPO_TOKEN }}
+          path: manifests
+
+      - name: Update Kubernetes deployment
+        working-directory: manifests
+        run: |
+          sed -i "s|image: ghcr.io/jerpen80/game-of-life-webapp:.*|image: ghcr.io/jerpen80/game-of-life-webapp:${GITHUB_SHA}|" game-of-life/deployment.yaml
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add game-of-life/deployment.yaml
+
+          if git diff --cached --quiet; then
+            echo "No changes to deploy"
+          else
+            git commit -m "Deploy Game of Life ${GITHUB_SHA}"
+            git push origin main
+          fi
